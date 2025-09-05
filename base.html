@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}AI Communication Assistant{% endblock %}</title>
+    <meta name="description" content="AI-powered email management system that automatically categorizes support emails, analyzes sentiment, and generates intelligent responses.">
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Custom styles -->
+    <style>
+        .badge {
+            @apply inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium;
+        }
+        .badge-positive { @apply bg-green-100 text-green-800; }
+        .badge-negative { @apply bg-red-100 text-red-800; }
+        .badge-neutral { @apply bg-gray-100 text-gray-800; }
+        .badge-urgent { @apply bg-red-100 text-red-800; }
+        .badge-normal { @apply bg-blue-100 text-blue-800; }
+        .badge-pending { @apply bg-yellow-100 text-yellow-800; }
+        .badge-responded { @apply bg-blue-100 text-blue-800; }
+        .badge-resolved { @apply bg-green-100 text-green-800; }
+        
+        .card {
+            @apply bg-white rounded-lg border border-gray-200 shadow-sm;
+        }
+        .card-header {
+            @apply px-6 py-4 border-b border-gray-200;
+        }
+        .card-content {
+            @apply px-6 py-4;
+        }
+        .card-title {
+            @apply text-lg font-semibold text-gray-900;
+        }
+        .card-description {
+            @apply text-sm text-gray-600 mt-1;
+        }
+        
+        .btn {
+            @apply px-4 py-2 rounded-md font-medium transition-colors;
+        }
+        .btn-primary {
+            @apply bg-blue-600 text-white hover:bg-blue-700;
+        }
+        .btn-secondary {
+            @apply bg-gray-200 text-gray-900 hover:bg-gray-300;
+        }
+        .btn-outline {
+            @apply border border-gray-300 text-gray-700 hover:bg-gray-50;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-900">
+    {% block content %}{% endblock %}
+    
+    <!-- JavaScript -->
+    <script>
+        // Utility functions
+        function formatDate(dateString) {
+            return new Date(dateString).toLocaleString();
+        }
+        
+        function apiRequest(method, url, data = null) {
+            const options = {
+                method: method,
+                headers: {
+                    'Content-Type': 'application/json',
+                }
+            };
+            
+            if (data) {
+                options.body = JSON.stringify(data);
+            }
+            
+            return fetch(url, options)
+                .then(response => response.json())
+                .catch(error => {
+                    console.error('API Error:', error);
+                    throw error;
+                });
+        }
+        
+        function showToast(message, type = 'info') {
+            // Simple toast notification
+            const toast = document.createElement('div');
+            toast.className = `fixed top-4 right-4 p-4 rounded-md shadow-lg z-50 ${
+                type === 'success' ? 'bg-green-500 text-white' :
+                type === 'error' ? 'bg-red-500 text-white' :
+                'bg-blue-500 text-white'
+            }`;
+            toast.textContent = message;
+            
+            document.body.appendChild(toast);
+            
+            setTimeout(() => {
+                document.body.removeChild(toast);
+            }, 3000);
+        }
+    </script>
+    
+    {% block scripts %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,362 @@
+{% extends "base.html" %}
+
+{% block title %}Email Details - AI Communication Assistant{% endblock %}
+
+{% block content %}
+<div class="min-h-screen bg-gray-50">
+    <!-- Header -->
+    <header class="sticky top-0 z-40 bg-white/90 backdrop-blur-sm border-b border-gray-200">
+        <div class="max-w-4xl mx-auto px-4 py-3">
+            <div class="flex items-center justify-between">
+                <button onclick="window.location.href='/'" 
+                        class="btn btn-outline" 
+                        data-testid="button-back">
+                    ← Back to Dashboard
+                </button>
+                <h1 class="text-2xl font-bold text-blue-600">
+                    Email Details
+                </h1>
+                <div class="flex space-x-2" id="email-badges">
+                    <!-- Badges will be populated by JavaScript -->
+                </div>
+            </div>
+        </div>
+    </header>
+    
+    <main class="max-w-4xl mx-auto px-4 py-6">
+        <div id="email-content">
+            <div class="text-center py-8">
+                <div class="text-6xl mb-4">📧</div>
+                <h2 class="text-2xl font-bold">Loading email...</h2>
+            </div>
+        </div>
+    </main>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let emailData = null;
+const emailId = window.location.pathname.split('/').pop();
+
+document.addEventListener('DOMContentLoaded', function() {
+    loadEmailDetail();
+});
+
+function loadEmailDetail() {
+    apiRequest('GET', `/api/emails/${emailId}`)
+        .then(response => {
+            if (response.success) {
+                emailData = response.data;
+                renderEmailDetail();
+            } else {
+                renderError('Email not found');
+            }
+        })
+        .catch(error => {
+            console.error('Error loading email:', error);
+            renderError('Error loading email');
+        });
+}
+
+function renderError(message) {
+    document.getElementById('email-content').innerHTML = `
+        <div class="card">
+            <div class="card-content">
+                <div class="text-center py-8">
+                    <div class="text-6xl mb-4">❌</div>
+                    <h2 class="text-2xl font-bold mb-2">${message}</h2>
+                    <button onclick="window.location.href='/'" 
+                            class="btn btn-primary" 
+                            data-testid="button-back-dashboard">
+                        Back to Dashboard
+                    </button>
+                </div>
+            </div>
+        </div>
+    `;
+}
+
+function renderEmailDetail() {
+    // Update badges
+    document.getElementById('email-badges').innerHTML = `
+        <span class="badge badge-${emailData.sentiment}">${emailData.sentiment}</span>
+        <span class="badge badge-${emailData.priority}">${emailData.priority}</span>
+        <span class="badge badge-${emailData.status}">${emailData.status}</span>
+    `;
+    
+    // Render main content
+    const contentHtml = `
+        <div class="space-y-6">
+            <!-- Email Content -->
+            <div class="card">
+                <div class="card-header">
+                    <div class="flex items-start justify-between">
+                        <div>
+                            <h2 class="card-title mb-2">${emailData.subject}</h2>
+                            <p class="card-description">
+                                From: ${emailData.sender} • ${formatDate(emailData.sentDate)}
+                            </p>
+                        </div>
+                        <div class="text-right">
+                            <span class="badge bg-gray-100 text-gray-800 mb-2">
+                                Category: ${emailData.category}
+                            </span>
+                        </div>
+                    </div>
+                </div>
+                <div class="card-content">
+                    <div class="prose prose-sm max-w-none">
+                        <p class="whitespace-pre-wrap">${emailData.body}</p>
+                    </div>
+                </div>
+            </div>
+
+            ${renderExtractedInfo()}
+            ${renderAIResponseSection()}
+            ${renderResponseHistory()}
+        </div>
+    `;
+    
+    document.getElementById('email-content').innerHTML = contentHtml;
+}
+
+function renderExtractedInfo() {
+    if (!emailData.extractedInfo || Object.keys(emailData.extractedInfo).length === 0) {
+        return '';
+    }
+    
+    const info = emailData.extractedInfo;
+    
+    return `
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title">Extracted Information</h3>
+                <p class="card-description">
+                    Key information automatically extracted from the email
+                </p>
+            </div>
+            <div class="card-content">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    ${info.contactDetails ? `
+                        <div>
+                            <h4 class="font-medium text-sm text-gray-600 mb-2">Contact Details</h4>
+                            <div class="space-y-1">
+                                ${info.contactDetails.phone ? `<p class="text-sm">📞 ${info.contactDetails.phone}</p>` : ''}
+                                ${info.contactDetails.alternateEmail ? `<p class="text-sm">✉️ ${info.contactDetails.alternateEmail}</p>` : ''}
+                            </div>
+                        </div>
+                    ` : ''}
+
+                    ${info.urgencyKeywords && info.urgencyKeywords.length > 0 ? `
+                        <div>
+                            <h4 class="font-medium text-sm text-gray-600 mb-2">Urgency Indicators</h4>
+                            <div class="flex flex-wrap gap-2">
+                                ${info.urgencyKeywords.map(keyword => 
+                                    `<span class="badge bg-red-50 text-red-700 text-xs">🔥 ${keyword}</span>`
+                                ).join('')}
+                            </div>
+                        </div>
+                    ` : ''}
+
+                    ${info.productMentions && info.productMentions.length > 0 ? `
+                        <div>
+                            <h4 class="font-medium text-sm text-gray-600 mb-2">Product/Service Mentions</h4>
+                            <div class="flex flex-wrap gap-2">
+                                ${info.productMentions.map(product => 
+                                    `<span class="badge bg-gray-100 text-gray-700 text-xs">📦 ${product}</span>`
+                                ).join('')}
+                            </div>
+                        </div>
+                    ` : ''}
+
+                    ${info.sentimentIndicators ? `
+                        <div>
+                            <h4 class="font-medium text-sm text-gray-600 mb-2">Sentiment Indicators</h4>
+                            <div class="space-y-2">
+                                ${info.sentimentIndicators.positive && info.sentimentIndicators.positive.length > 0 ? `
+                                    <div class="flex flex-wrap gap-1">
+                                        <span class="text-xs text-green-600 font-medium">Positive:</span>
+                                        ${info.sentimentIndicators.positive.map(word => 
+                                            `<span class="badge bg-green-50 text-green-700 text-xs">${word}</span>`
+                                        ).join('')}
+                                    </div>
+                                ` : ''}
+                                ${info.sentimentIndicators.negative && info.sentimentIndicators.negative.length > 0 ? `
+                                    <div class="flex flex-wrap gap-1">
+                                        <span class="text-xs text-red-600 font-medium">Negative:</span>
+                                        ${info.sentimentIndicators.negative.map(word => 
+                                            `<span class="badge bg-red-50 text-red-700 text-xs">${word}</span>`
+                                        ).join('')}
+                                    </div>
+                                ` : ''}
+                            </div>
+                        </div>
+                    ` : ''}
+                </div>
+            </div>
+        </div>
+    `;
+}
+
+function renderAIResponseSection() {
+    const hasAIResponse = emailData.aiResponse;
+    
+    return `
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title">AI Generated Response</h3>
+                <p class="card-description">
+                    Context-aware response generated based on email content and sentiment
+                </p>
+            </div>
+            <div class="card-content">
+                ${!hasAIResponse ? `
+                    <div class="text-center py-8">
+                        <button onclick="generateResponse()" 
+                                class="btn btn-primary" 
+                                id="generate-btn"
+                                data-testid="button-generate-response">
+                            Generate AI Response
+                        </button>
+                    </div>
+                ` : `
+                    <div class="space-y-4" id="response-section">
+                        <div class="bg-gray-50 p-4 rounded-lg">
+                            <p class="whitespace-pre-wrap text-sm" id="ai-response-text">${emailData.aiResponse}</p>
+                        </div>
+                        <div class="flex space-x-2">
+                            <button onclick="editResponse()" 
+                                    class="btn btn-primary"
+                                    data-testid="button-edit-response">
+                                Edit & Send
+                            </button>
+                            <button onclick="sendResponse(emailData.aiResponse)" 
+                                    class="btn btn-outline"
+                                    data-testid="button-send-as-is">
+                                Send As Is
+                            </button>
+                        </div>
+                    </div>
+                `}
+                
+                <!-- Edit Response Form (initially hidden) -->
+                <div class="space-y-4 hidden" id="edit-form">
+                    <textarea id="response-editor" 
+                              class="w-full p-3 border border-gray-300 rounded-md"
+                              rows="12" 
+                              placeholder="Edit the AI response before sending..."
+                              data-testid="textarea-response"></textarea>
+                    <div class="flex space-x-2">
+                        <button onclick="sendEditedResponse()" 
+                                class="btn btn-primary"
+                                data-testid="button-send-response">
+                            Send Response
+                        </button>
+                        <button onclick="cancelEdit()" 
+                                class="btn btn-outline"
+                                data-testid="button-cancel-edit">
+                            Cancel
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    `;
+}
+
+function renderResponseHistory() {
+    if (!emailData.responses || emailData.responses.length === 0) {
+        return '';
+    }
+    
+    return `
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title">Response History</h3>
+            </div>
+            <div class="card-content">
+                <div class="space-y-4">
+                    ${emailData.responses.map(response => `
+                        <div class="border-l-4 border-blue-500 pl-4">
+                            <div class="flex items-center justify-between mb-2">
+                                <span class="badge ${response.isGenerated ? 'bg-purple-100 text-purple-800' : 'bg-blue-100 text-blue-800'}">
+                                    ${response.isGenerated ? 'AI Generated' : 'Manual'}
+                                </span>
+                                <span class="text-xs text-gray-500">
+                                    ${formatDate(response.createdAt)}
+                                </span>
+                            </div>
+                            <p class="text-sm whitespace-pre-wrap bg-gray-50 p-3 rounded">
+                                ${response.content}
+                            </p>
+                        </div>
+                    `).join('')}
+                </div>
+            </div>
+        </div>
+    `;
+}
+
+function generateResponse() {
+    const btn = document.getElementById('generate-btn');
+    btn.textContent = 'Generating...';
+    btn.disabled = true;
+    
+    apiRequest('POST', `/api/emails/${emailId}/generate-response`)
+        .then(response => {
+            if (response.success) {
+                showToast('Response generated successfully!', 'success');
+                loadEmailDetail(); // Reload to show the generated response
+            } else {
+                showToast('Failed to generate response', 'error');
+                btn.textContent = 'Generate AI Response';
+                btn.disabled = false;
+            }
+        })
+        .catch(error => {
+            console.error('Error generating response:', error);
+            showToast('Error generating response', 'error');
+            btn.textContent = 'Generate AI Response';
+            btn.disabled = false;
+        });
+}
+
+function editResponse() {
+    document.getElementById('response-section').classList.add('hidden');
+    document.getElementById('edit-form').classList.remove('hidden');
+    document.getElementById('response-editor').value = emailData.aiResponse || '';
+}
+
+function cancelEdit() {
+    document.getElementById('edit-form').classList.add('hidden');
+    document.getElementById('response-section').classList.remove('hidden');
+}
+
+function sendResponse(content) {
+    apiRequest('POST', `/api/emails/${emailId}/respond`, { content })
+        .then(response => {
+            if (response.success) {
+                showToast('Response sent successfully!', 'success');
+                loadEmailDetail(); // Reload to update status and show in history
+            } else {
+                showToast('Failed to send response', 'error');
+            }
+        })
+        .catch(error => {
+            console.error('Error sending response:', error);
+            showToast('Error sending response', 'error');
+        });
+}
+
+function sendEditedResponse() {
+    const content = document.getElementById('response-editor').value;
+    if (!content.trim()) {
+        showToast('Please enter a response', 'error');
+        return;
+    }
+    
+    sendResponse(content);
+}
+</script>
+{% endblock %}

@@ -1,0 +1,313 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard - AI Communication Assistant{% endblock %}
+
+{% block content %}
+<div class="min-h-screen bg-gray-50">
+    <!-- Header -->
+    <header class="sticky top-0 z-40 bg-white/90 backdrop-blur-sm border-b border-gray-200">
+        <div class="max-w-7xl mx-auto px-4 py-3">
+            <div class="flex items-center justify-between">
+                <h1 class="text-3xl font-bold text-blue-600">
+                    📧 AI Communication Assistant
+                </h1>
+                <div class="badge bg-gray-100 text-gray-800 px-3 py-1 text-sm font-medium" id="email-count">
+                    Loading emails...
+                </div>
+            </div>
+        </div>
+    </header>
+    
+    <main class="max-w-7xl mx-auto px-4 py-6">
+        <!-- Analytics Dashboard -->
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8" id="analytics-dashboard">
+            <!-- Loading placeholder -->
+            <div class="text-center py-8 col-span-full">
+                <div class="text-4xl mb-2">📊</div>
+                <p class="text-gray-600">Loading analytics...</p>
+            </div>
+        </div>
+
+        <!-- Filters -->
+        <div class="card mb-6">
+            <div class="card-header">
+                <h2 class="card-title">Filter Emails</h2>
+                <p class="card-description">Filter emails by status, priority, or sentiment</p>
+            </div>
+            <div class="card-content">
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div>
+                        <label class="block text-sm font-medium mb-2">Status</label>
+                        <select id="filter-status" class="w-full p-2 border border-gray-300 rounded-md" data-testid="filter-status">
+                            <option value="">All statuses</option>
+                            <option value="pending">Pending</option>
+                            <option value="responded">Responded</option>
+                            <option value="resolved">Resolved</option>
+                        </select>
+                    </div>
+                    
+                    <div>
+                        <label class="block text-sm font-medium mb-2">Priority</label>
+                        <select id="filter-priority" class="w-full p-2 border border-gray-300 rounded-md" data-testid="filter-priority">
+                            <option value="">All priorities</option>
+                            <option value="urgent">Urgent</option>
+                            <option value="normal">Normal</option>
+                        </select>
+                    </div>
+                    
+                    <div>
+                        <label class="block text-sm font-medium mb-2">Sentiment</label>
+                        <select id="filter-sentiment" class="w-full p-2 border border-gray-300 rounded-md" data-testid="filter-sentiment">
+                            <option value="">All sentiments</option>
+                            <option value="positive">Positive</option>
+                            <option value="negative">Negative</option>
+                            <option value="neutral">Neutral</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Email List -->
+        <div class="card">
+            <div class="card-header">
+                <h2 class="card-title">Support Emails</h2>
+                <p class="card-description">
+                    Emails filtered by support keywords, automatically categorized and prioritized
+                </p>
+            </div>
+            <div class="card-content">
+                <div id="email-list">
+                    <div class="text-center py-8">
+                        <div class="text-4xl mb-2">📧</div>
+                        <p class="text-gray-600">Loading emails...</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let emails = [];
+let stats = {};
+
+// Load initial data
+document.addEventListener('DOMContentLoaded', function() {
+    loadEmails();
+    loadStats();
+    
+    // Set up filter listeners
+    document.getElementById('filter-status').addEventListener('change', loadEmails);
+    document.getElementById('filter-priority').addEventListener('change', loadEmails);
+    document.getElementById('filter-sentiment').addEventListener('change', loadEmails);
+});
+
+function loadStats() {
+    apiRequest('GET', '/api/dashboard/stats')
+        .then(response => {
+            if (response.success) {
+                stats = response.data;
+                renderAnalytics();
+            }
+        })
+        .catch(error => {
+            console.error('Error loading stats:', error);
+        });
+}
+
+function loadEmails() {
+    const status = document.getElementById('filter-status').value;
+    const priority = document.getElementById('filter-priority').value;
+    const sentiment = document.getElementById('filter-sentiment').value;
+    
+    let url = '/api/emails';
+    const params = new URLSearchParams();
+    
+    if (status) params.append('status', status);
+    if (priority) params.append('priority', priority);
+    if (sentiment) params.append('sentiment', sentiment);
+    
+    if (params.toString()) {
+        url += '?' + params.toString();
+    }
+    
+    apiRequest('GET', url)
+        .then(response => {
+            if (response.success) {
+                emails = response.data;
+                renderEmails();
+                updateEmailCount();
+            }
+        })
+        .catch(error => {
+            console.error('Error loading emails:', error);
+            document.getElementById('email-list').innerHTML = `
+                <div class="text-center py-8 text-red-600">
+                    <div class="text-4xl mb-2">❌</div>
+                    <p>Error loading emails</p>
+                </div>
+            `;
+        });
+}
+
+function updateEmailCount() {
+    document.getElementById('email-count').textContent = `${emails.length} emails loaded`;
+}
+
+function renderAnalytics() {
+    const analyticsHtml = `
+        <div class="card bg-gradient-to-br from-blue-50 to-blue-100 border-blue-200">
+            <div class="card-header pb-2">
+                <h3 class="text-lg text-blue-800">Total Emails</h3>
+            </div>
+            <div class="card-content">
+                <div class="text-3xl font-bold text-blue-900" data-testid="total-emails">
+                    ${stats.totalEmails}
+                </div>
+                <p class="text-sm text-blue-600">
+                    ${stats.emailsLast24h} in last 24h
+                </p>
+            </div>
+        </div>
+
+        <div class="card bg-gradient-to-br from-green-50 to-green-100 border-green-200">
+            <div class="card-header pb-2">
+                <h3 class="text-lg text-green-800">Resolved</h3>
+            </div>
+            <div class="card-content">
+                <div class="text-3xl font-bold text-green-900" data-testid="emails-resolved">
+                    ${stats.emailsResolved}
+                </div>
+                <p class="text-sm text-green-600">
+                    ${Math.round((stats.emailsResolved / stats.totalEmails) * 100)}% completion
+                </p>
+            </div>
+        </div>
+
+        <div class="card bg-gradient-to-br from-yellow-50 to-yellow-100 border-yellow-200">
+            <div class="card-header pb-2">
+                <h3 class="text-lg text-yellow-800">Pending</h3>
+            </div>
+            <div class="card-content">
+                <div class="text-3xl font-bold text-yellow-900" data-testid="emails-pending">
+                    ${stats.emailsPending}
+                </div>
+                <p class="text-sm text-yellow-600">
+                    ${stats.priorityBreakdown.urgent} urgent
+                </p>
+            </div>
+        </div>
+
+        <div class="card bg-gradient-to-br from-purple-50 to-purple-100 border-purple-200">
+            <div class="card-header pb-2">
+                <h3 class="text-lg text-purple-800">Sentiment</h3>
+            </div>
+            <div class="card-content">
+                <div class="space-y-1">
+                    <div class="flex justify-between text-sm">
+                        <span class="text-green-600">Positive</span>
+                        <span class="font-medium">${stats.sentimentBreakdown.positive}</span>
+                    </div>
+                    <div class="flex justify-between text-sm">
+                        <span class="text-red-600">Negative</span>
+                        <span class="font-medium">${stats.sentimentBreakdown.negative}</span>
+                    </div>
+                    <div class="flex justify-between text-sm">
+                        <span class="text-gray-600">Neutral</span>
+                        <span class="font-medium">${stats.sentimentBreakdown.neutral}</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    `;
+    
+    document.getElementById('analytics-dashboard').innerHTML = analyticsHtml;
+}
+
+function renderEmails() {
+    if (emails.length === 0) {
+        document.getElementById('email-list').innerHTML = `
+            <div class="text-center py-8 text-gray-600">
+                <div class="text-4xl mb-2">📭</div>
+                <p>No emails found matching your filters</p>
+            </div>
+        `;
+        return;
+    }
+    
+    const emailsHtml = emails.map(email => `
+        <div class="p-4 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors cursor-pointer mb-4"
+             onclick="window.location.href='/email/${email.id}'"
+             data-testid="email-${email.id}">
+            <div class="flex items-start justify-between mb-2">
+                <div class="flex-1">
+                    <div class="flex items-center space-x-2 mb-1">
+                        <h3 class="font-medium text-gray-900">${email.subject}</h3>
+                        ${email.priority === 'urgent' ? '<span class="badge badge-urgent">🚨 Urgent</span>' : ''}
+                    </div>
+                    <p class="text-sm text-gray-600">
+                        From: ${email.sender} • ${formatDate(email.sentDate)}
+                    </p>
+                </div>
+                <div class="flex flex-col items-end space-y-2">
+                    <div class="flex space-x-2">
+                        <span class="badge badge-${email.sentiment}">${email.sentiment}</span>
+                        <span class="badge badge-${email.status}">${email.status}</span>
+                    </div>
+                    ${!email.aiResponse ? `
+                        <button class="btn btn-primary btn-sm" 
+                                onclick="event.stopPropagation(); generateResponse('${email.id}')"
+                                data-testid="generate-response-${email.id}">
+                            Generate Response
+                        </button>
+                    ` : ''}
+                </div>
+            </div>
+            
+            <p class="text-sm text-gray-600 line-clamp-2 mb-2">
+                ${email.body.substring(0, 150)}${email.body.length > 150 ? '...' : ''}
+            </p>
+
+            ${email.extractedInfo && Object.keys(email.extractedInfo).length > 0 ? `
+                <div class="mt-3 pt-3 border-t border-gray-200">
+                    <p class="text-xs text-gray-500 mb-2">Extracted Information:</p>
+                    <div class="flex flex-wrap gap-2">
+                        ${email.extractedInfo.urgencyKeywords ? email.extractedInfo.urgencyKeywords.map(keyword => 
+                            `<span class="badge bg-red-50 text-red-700 text-xs">🔥 ${keyword}</span>`
+                        ).join('') : ''}
+                        ${email.extractedInfo.productMentions ? email.extractedInfo.productMentions.slice(0, 3).map(product => 
+                            `<span class="badge bg-gray-50 text-gray-700 text-xs">📦 ${product}</span>`
+                        ).join('') : ''}
+                        ${email.extractedInfo.contactDetails && email.extractedInfo.contactDetails.phone ? 
+                            '<span class="badge bg-gray-50 text-gray-700 text-xs">📞 Phone provided</span>' : ''}
+                    </div>
+                </div>
+            ` : ''}
+        </div>
+    `).join('');
+    
+    document.getElementById('email-list').innerHTML = emailsHtml;
+}
+
+function generateResponse(emailId) {
+    showToast('Generating AI response...', 'info');
+    
+    apiRequest('POST', `/api/emails/${emailId}/generate-response`)
+        .then(response => {
+            if (response.success) {
+                showToast('Response generated successfully!', 'success');
+                loadEmails(); // Reload to update the UI
+            } else {
+                showToast('Failed to generate response', 'error');
+            }
+        })
+        .catch(error => {
+            console.error('Error generating response:', error);
+            showToast('Error generating response', 'error');
+        });
+}
+</script>
+{% endblock %}

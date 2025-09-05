@@ -1,0 +1,512 @@
+from flask import Flask, render_template, request, jsonify
+import pandas as pd
+import json
+import re
+from datetime import datetime, timedelta
+from typing import Dict, List, Any, Optional
+
+app = Flask(__name__)
+
+# In-memory storage for emails
+emails_storage = []
+responses_storage = []
+
+class EmailProcessor:
+    """Handles email classification and response generation"""
+   
+    @staticmethod
+    def classify_email(subject: str, body: str) -> Dict[str, Any]:
+        """Classify email by sentiment, priority, and category"""
+        content = f"{subject} {body}".lower()
+        
+        # Priority classification
+        urgent_keywords = ['urgent', 'asap', 'emergency', 'immediate', 'critical', 'help', 'broken', 'down', 'error', 'issue']
+        priority = 'urgent' if any(keyword in content for keyword in urgent_keywords) else 'normal'
+        
+        # Sentiment analysis
+        positive_words = ['thank', 'great', 'excellent', 'good', 'satisfied', 'happy', 'pleased', 'wonderful']
+        negative_words = ['problem', 'issue', 'error', 'broken', 'frustrated', 'angry', 'disappointed', 'terrible', 'bad']
+        
+        positive_count = sum(1 for word in positive_words if word in content)
+        negative_count = sum(1 for word in negative_words if word in content)
+        
+        if positive_count > negative_count:
+            sentiment = 'positive'
+        elif negative_count > positive_count:
+            sentiment = 'negative'
+        else:
+            sentiment = 'neutral'
+        
+        # Category classification
+        support_keywords = ['support', 'help', 'assistance', 'problem', 'issue', 'question']
+        query_keywords = ['inquiry', 'question', 'information', 'details']
+        request_keywords = ['request', 'need', 'want', 'require']
+        
+        if any(keyword in content for keyword in support_keywords):
+            category = 'support'
+        elif any(keyword in content for keyword in query_keywords):
+            category = 'query'
+        elif any(keyword in content for keyword in request_keywords):
+            category = 'request'
+        else:
+            category = 'general'
+        
+        return {
+            'priority': priority,
+            'sentiment': sentiment,
+            'category': category
+        }
+    
+    @staticmethod
+    def extract_information(subject: str, body: str) -> Dict[str, Any]:
+        """Extract key information from email content"""
+        content = f"{subject} {body}"
+        
+        # Extract phone numbers
+        phone_pattern = r'\b(?:\+?1[-.\s]?)?\(?([0-9]{3})\)?[-.\s]?([0-9]{3})[-.\s]?([0-9]{4})\b'
+        phones = re.findall(phone_pattern, content)
+        
+        # Extract email addresses
+        email_pattern = r'\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b'
+        emails = re.findall(email_pattern, content)
+        
+        # Extract urgency keywords
+        urgency_keywords = []
+        urgent_terms = ['urgent', 'asap', 'emergency', 'immediate', 'critical']
+        for term in urgent_terms:
+            if term in content.lower():
+                urgency_keywords.append(term)
+        
+        # Extract product mentions
+        product_keywords = ['product', 'service', 'software', 'app', 'website', 'platform', 'system']
+        product_mentions = []
+        for keyword in product_keywords:
+            if keyword in content.lower():
+                product_mentions.append(keyword)
+        
+        # Extract sentiment indicators
+        positive_indicators = []
+        negative_indicators = []
+        
+        positive_words = ['thank', 'great', 'excellent', 'good', 'satisfied', 'happy', 'pleased']
+        negative_words = ['problem', 'issue', 'error', 'broken', 'frustrated', 'angry', 'disappointed']
+        
+        for word in positive_words:
+            if word in content.lower():
+                positive_indicators.append(word)
+        
+        for word in negative_words:
+            if word in content.lower():
+                negative_indicators.append(word)
+        
+        extracted_info = {
+            'urgencyKeywords': urgency_keywords,
+            'productMentions': product_mentions,
+            'sentimentIndicators': {
+                'positive': positive_indicators,
+                'negative': negative_indicators
+            }
+        }
+        
+        if phones or emails:
+            extracted_info['contactDetails'] = {}
+            if phones:
+                extracted_info['contactDetails']['phone'] = f"({phones[0][0]}) {phones[0][1]}-{phones[0][2]}"
+            if emails:
+                extracted_info['contactDetails']['alternateEmail'] = emails[0]
+        
+        return extracted_info
+    
+    @staticmethod
+    def generate_ai_response(email_data: Dict[str, Any]) -> str:
+        """Generate AI response based on email content and classification"""
+        sentiment = email_data.get('sentiment', 'neutral')
+        priority = email_data.get('priority', 'normal')
+        category = email_data.get('category', 'general')
+        subject = email_data.get('subject', '')
+        body = email_data.get('body', '')
+        
+        # Base greeting
+        if sentiment == 'negative':
+            greeting = "Thank you for reaching out to us. I understand your concern and I'm here to help resolve this matter promptly."
+        elif sentiment == 'positive':
+            greeting = "Thank you for your kind message! We appreciate your feedback and are happy to assist you."
+        else:
+            greeting = "Thank you for contacting our support team. I'm here to assist you with your inquiry."
+        
+        # Content based on category and priority
+        if category == 'support' and priority == 'urgent':
+            main_content = """
+I understand this is an urgent matter that requires immediate attention. I've escalated your case to our priority support queue and you can expect a response from a senior technician within 2 hours.
+
+In the meantime, here are some immediate steps you can try:
+• Check if the issue persists after refreshing or restarting
+• Review any recent changes that might have caused this
+• If this is affecting multiple users, please let us know the scope
+"""
+        
+        elif category == 'support':
+            main_content = """
+I've reviewed your support request and will help you resolve this issue. Based on your description, this appears to be a common issue that we can typically resolve quickly.
+
+I'll need to gather some additional information to provide the most accurate solution:
+• When did you first notice this issue?
+• Are there any error messages you're seeing?
+• What steps have you already tried?
+"""
+        
+        elif category == 'query':
+            main_content = """
+I'd be happy to provide you with the information you're looking for. Based on your inquiry, I can see you're interested in learning more about our services.
+
+Let me address your questions:
+• I'll compile the relevant details and documentation
+• If you need additional clarification, please don't hesitate to ask
+• I can also schedule a call if a more detailed discussion would be helpful
+"""
+        
+        elif category == 'request':
+            main_content = """
+Thank you for your request. I've reviewed what you're looking for and will work to accommodate your needs.
+
+Here's how we'll proceed:
+• I'll review the feasibility and requirements for your request
+• You'll receive an update within 1-2 business days
+• If approved, I'll provide you with next steps and timeline
+"""
+        
+        else:
+            main_content = """
+Thank you for your message. I've received your communication and will ensure you get the assistance you need.
+
+I'll review your message thoroughly and provide you with a comprehensive response addressing all your points.
+"""
+        
+        # Closing
+        if priority == 'urgent':
+            closing = """
+Given the urgent nature of your request, please don't hesitate to call our priority support line if you need immediate assistance.
+
+Best regards,
+Customer Support Team
+Reference: CS-""" + datetime.now().strftime("%Y%m%d-%H%M")
+        else:
+            closing = """
+If you have any additional questions or concerns, please feel free to reach out. We're here to help!
+
+Best regards,
+Customer Support Team
+Reference: CS-""" + datetime.now().strftime("%Y%m%d-%H%M")
+        
+        return f"{greeting}\n{main_content}\n{closing}"
+
+def load_sample_emails():
+    """Load sample email data"""
+    sample_emails = [
+        {
+            "sender": "alice@example.com",
+            "subject": "Urgent: Login issues with my account",
+            "body": "I'm having trouble logging into my account. This is urgent as I need to access my files for an important presentation today. Can someone please help me ASAP?",
+            "sentDate": "2024-09-05T10:30:00Z"
+        },
+        {
+            "sender": "bob@company.com",
+            "subject": "Question about pricing plans",
+            "body": "Hi, I'm interested in upgrading my plan. Could you provide more information about the different pricing tiers and what features are included? Thanks!",
+            "sentDate": "2024-09-05T09:15:00Z"
+        },
+        {
+            "sender": "carol@startup.io",
+            "subject": "Integration help needed",
+            "body": "We're trying to integrate your API with our system but running into some issues. The documentation seems to be missing some key details about authentication. Can you help?",
+            "sentDate": "2024-09-05T08:45:00Z"
+        },
+        {
+            "sender": "david@tech.com",
+            "subject": "Great service!",
+            "body": "Just wanted to say thank you for the excellent customer service. Your team resolved my issue quickly and professionally. Very satisfied with the experience!",
+            "sentDate": "2024-09-04T16:20:00Z"
+        },
+        {
+            "sender": "emma@design.agency",
+            "subject": "Website down - Emergency!",
+            "body": "Our website is completely down and we can't access the admin panel. This is a critical emergency as we have a product launch today. Please help immediately!",
+            "sentDate": "2024-09-05T07:30:00Z"
+        },
+        {
+            "sender": "frank@business.net",
+            "subject": "Billing inquiry",
+            "body": "I have a question about my recent invoice. There seems to be a charge I don't recognize. Could someone review this and get back to me? My phone number is (555) 123-4567.",
+            "sentDate": "2024-09-04T14:10:00Z"
+        },
+        {
+            "sender": "grace@nonprofit.org",
+            "subject": "Feature request for reporting",
+            "body": "Would it be possible to add export functionality to the reports section? This would really help with our monthly board presentations. Thanks for considering!",
+            "sentDate": "2024-09-04T11:30:00Z"
+        },
+        {
+            "sender": "henry@ecommerce.shop",
+            "subject": "Problems with checkout process",
+            "body": "Several customers are reporting errors during checkout. The payment processing seems to be broken. This is affecting our sales - please fix this urgently!",
+            "sentDate": "2024-09-05T06:15:00Z"
+        },
+        {
+            "sender": "iris@marketing.pro",
+            "subject": "Account access request",
+            "body": "Hi, I'm the new marketing manager and need access to our company account. Could you help me set up my login credentials? My alternate email is iris.marketing@gmail.com.",
+            "sentDate": "2024-09-04T13:45:00Z"
+        },
+        {
+            "sender": "jack@software.dev",
+            "subject": "API documentation feedback",
+            "body": "The new API docs look great! Much clearer than before. I did notice a small typo in the authentication section though. Just wanted to let you know.",
+            "sentDate": "2024-09-04T10:20:00Z"
+        },
+        {
+            "sender": "kate@consulting.firm",
+            "subject": "Training session inquiry",
+            "body": "We're interested in scheduling a training session for our team. What options do you have available? We have about 15 people who would need training.",
+            "sentDate": "2024-09-03T15:30:00Z"
+        },
+        {
+            "sender": "leo@retailer.com",
+            "subject": "Disappointed with recent update",
+            "body": "The recent software update has broken several features we rely on daily. This is really frustrating as it's impacting our productivity. When will this be fixed?",
+            "sentDate": "2024-09-03T12:15:00Z"
+        },
+        {
+            "sender": "mia@agency.digital",
+            "subject": "Partnership opportunity",
+            "body": "We'd like to explore a potential partnership between our companies. Could we schedule a call to discuss mutual opportunities? Looking forward to hearing from you.",
+            "sentDate": "2024-09-03T09:45:00Z"
+        },
+        {
+            "sender": "noah@university.edu",
+            "subject": "Student discount inquiry",
+            "body": "I'm a graduate student and wondering if you offer any educational discounts? I'd like to use your platform for my research project.",
+            "sentDate": "2024-09-02T16:30:00Z"
+        },
+        {
+            "sender": "olivia@creative.studio",
+            "subject": "Excellent support experience",
+            "body": "I just wanted to thank Sarah from your support team. She went above and beyond to help me resolve my issue. Wonderful customer service!",
+            "sentDate": "2024-09-02T14:20:00Z"
+        },
+        {
+            "sender": "peter@manufacturing.inc",
+            "subject": "Security concern about data",
+            "body": "I have concerns about how our sensitive data is being handled. Can someone from your security team contact me to discuss our compliance requirements?",
+            "sentDate": "2024-09-02T11:10:00Z"
+        },
+        {
+            "sender": "quinn@logistics.co",
+            "subject": "Integration timeline question",
+            "body": "We're planning our Q4 roadmap and need to know the expected timeline for the new integration features you announced. Can you provide an estimate?",
+            "sentDate": "2024-09-01T17:45:00Z"
+        },
+        {
+            "sender": "rachel@media.company",
+            "subject": "Performance issues with dashboard",
+            "body": "The dashboard has been loading very slowly lately, especially the analytics section. It's taking over 30 seconds to load. Please investigate this performance issue.",
+            "sentDate": "2024-09-01T13:25:00Z"
+        },
+        {
+            "sender": "sam@fintech.startup",
+            "subject": "Thank you for quick resolution",
+            "body": "Thank you for resolving our API integration issue so quickly. Your technical team was very knowledgeable and the solution worked perfectly!",
+            "sentDate": "2024-09-01T10:30:00Z"
+        },
+        {
+            "sender": "tina@healthtech.org",
+            "subject": "HIPAA compliance documentation",
+            "body": "We need documentation regarding your HIPAA compliance measures for our legal review. Can you provide the relevant compliance certificates and policies?",
+            "sentDate": "2024-08-31T14:15:00Z"
+        }
+    ]
+    
+    # Process each email
+    for i, email_data in enumerate(sample_emails):
+        classification = EmailProcessor.classify_email(email_data['subject'], email_data['body'])
+        extracted_info = EmailProcessor.extract_information(email_data['subject'], email_data['body'])
+        
+        email = {
+            'id': f"email_{i+1}",
+            'sender': email_data['sender'],
+            'subject': email_data['subject'],
+            'body': email_data['body'],
+            'sentDate': email_data['sentDate'],
+            'sentiment': classification['sentiment'],
+            'priority': classification['priority'],
+            'category': classification['category'],
+            'status': 'pending',
+            'extractedInfo': extracted_info,
+            'aiResponse': None
+        }
+        
+        emails_storage.append(email)
+    
+    print(f"Loaded {len(emails_storage)} sample emails")
+
+@app.route('/')
+def dashboard():
+    """Main dashboard page"""
+    return render_template('dashboard.html')
+
+@app.route('/email/<email_id>')
+def email_detail(email_id):
+    """Email detail page"""
+    return render_template('email_detail.html', email_id=email_id)
+
+@app.route('/api/emails')
+def get_emails():
+    """Get emails with optional filtering"""
+    filtered_emails = emails_storage.copy()
+    
+    # Apply filters
+    status_filter = request.args.get('status')
+    priority_filter = request.args.get('priority')
+    sentiment_filter = request.args.get('sentiment')
+    
+    if status_filter:
+        filtered_emails = [e for e in filtered_emails if e['status'] == status_filter]
+    
+    if priority_filter:
+        filtered_emails = [e for e in filtered_emails if e['priority'] == priority_filter]
+    
+    if sentiment_filter:
+        filtered_emails = [e for e in filtered_emails if e['sentiment'] == sentiment_filter]
+    
+    # Sort by priority (urgent first) then by date
+    def sort_key(email):
+        priority_order = {'urgent': 0, 'normal': 1}
+        return (priority_order.get(email['priority'], 1), email['sentDate'])
+    
+    filtered_emails.sort(key=sort_key, reverse=True)
+    
+    return jsonify({'success': True, 'data': filtered_emails})
+
+@app.route('/api/emails/<email_id>')
+def get_email(email_id):
+    """Get specific email with responses"""
+    email = next((e for e in emails_storage if e['id'] == email_id), None)
+    
+    if not email:
+        return jsonify({'success': False, 'message': 'Email not found'}), 404
+    
+    # Get responses for this email
+    email_responses = [r for r in responses_storage if r['emailId'] == email_id]
+    
+    email_with_responses = email.copy()
+    email_with_responses['responses'] = email_responses
+    
+    return jsonify({'success': True, 'data': email_with_responses})
+
+@app.route('/api/emails/<email_id>/generate-response', methods=['POST'])
+def generate_response(email_id):
+    """Generate AI response for email"""
+    email = next((e for e in emails_storage if e['id'] == email_id), None)
+    
+    if not email:
+        return jsonify({'success': False, 'message': 'Email not found'}), 404
+    
+    # Generate AI response
+    ai_response = EmailProcessor.generate_ai_response(email)
+    
+    # Update email with AI response
+    email['aiResponse'] = ai_response
+    
+    # Create response record
+    response_record = {
+        'id': f"response_{len(responses_storage) + 1}",
+        'emailId': email_id,
+        'content': ai_response,
+        'isGenerated': True,
+        'isSent': False,
+        'createdAt': datetime.now().isoformat()
+    }
+    
+    responses_storage.append(response_record)
+    
+    return jsonify({'success': True, 'data': {'response': ai_response, 'responseId': response_record['id']}})
+
+@app.route('/api/emails/<email_id>/respond', methods=['POST'])
+def send_response(email_id):
+    """Send response to email"""
+    email = next((e for e in emails_storage if e['id'] == email_id), None)
+    
+    if not email:
+        return jsonify({'success': False, 'message': 'Email not found'}), 404
+    
+    data = request.get_json()
+    content = data.get('content', '')
+    
+    # Create response record
+    response_record = {
+        'id': f"response_{len(responses_storage) + 1}",
+        'emailId': email_id,
+        'content': content,
+        'isGenerated': False,
+        'isSent': True,
+        'createdAt': datetime.now().isoformat()
+    }
+    
+    responses_storage.append(response_record)
+    
+    # Update email status
+    email['status'] = 'responded'
+    
+    return jsonify({'success': True, 'data': response_record})
+
+@app.route('/api/dashboard/stats')
+def get_dashboard_stats():
+    """Get dashboard statistics"""
+    now = datetime.now()
+    yesterday = now - timedelta(days=1)
+    
+    # Calculate stats
+    total_emails = len(emails_storage)
+    emails_last_24h = len([e for e in emails_storage if datetime.fromisoformat(e['sentDate'].replace('Z', '+00:00')).replace(tzinfo=None) >= yesterday])
+    emails_resolved = len([e for e in emails_storage if e['status'] == 'resolved'])
+    emails_pending = len([e for e in emails_storage if e['status'] == 'pending'])
+    
+    # Sentiment breakdown
+    sentiment_breakdown = {
+        'positive': len([e for e in emails_storage if e['sentiment'] == 'positive']),
+        'negative': len([e for e in emails_storage if e['sentiment'] == 'negative']),
+        'neutral': len([e for e in emails_storage if e['sentiment'] == 'neutral'])
+    }
+    
+    # Priority breakdown
+    priority_breakdown = {
+        'urgent': len([e for e in emails_storage if e['priority'] == 'urgent']),
+        'normal': len([e for e in emails_storage if e['priority'] == 'normal'])
+    }
+    
+    # Category breakdown
+    category_breakdown = {
+        'support': len([e for e in emails_storage if e['category'] == 'support']),
+        'query': len([e for e in emails_storage if e['category'] == 'query']),
+        'request': len([e for e in emails_storage if e['category'] == 'request']),
+        'help': len([e for e in emails_storage if e['category'] == 'help']),
+        'general': len([e for e in emails_storage if e['category'] == 'general'])
+    }
+    
+    stats = {
+        'totalEmails': total_emails,
+        'emailsLast24h': emails_last_24h,
+        'emailsResolved': emails_resolved,
+        'emailsPending': emails_pending,
+        'sentimentBreakdown': sentiment_breakdown,
+        'priorityBreakdown': priority_breakdown,
+        'categoryBreakdown': category_breakdown
+    }
+    
+    return jsonify({'success': True, 'data': stats})
+
+if __name__ == '__main__':
+    # Load sample data on startup
+    load_sample_emails()
+    
+    # Run the Flask app
+    app.run(host='0.0.0.0', port=5000, debug=True)
